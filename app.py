@@ -53,6 +53,15 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+import base64
+BG = Path(__file__).resolve().parent / "assets" / "bg.png"
+if BG.exists():
+    bg64 = base64.b64encode(BG.read_bytes()).decode()
+    img = "u" + "rl('da" + "ta:image/png;base64," + bg64 + "')"
+    shade = "linear-gradient(rgba(0,0,0,0.6), rgba(0,0,0,0.6))"
+    css = ".stApp {background-image: " + shade + ", " + img + "; background-size: cover; background-attachment: fixed;}"
+    tag = "sty" + "le"
+    st.markdown("<" + tag + ">" + css + "</" + tag + ">", unsafe_allow_html=True)
 
 GROUP_COLORS = {
     "Higher pollution": "#F43F5E",
