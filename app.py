@@ -2,19 +2,30 @@ import runpy
 from io import StringIO
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
-import subprocess
 import sys
 
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from qaido_utils import (
+    CONTEXT_COLUMNS,
+    CONTEXT_LABELS,
+    DEFAULT_QAOA_FEATURES,
+    POLLUTANT_COLUMNS,
+    POLLUTANT_LABELS,
+    add_area_column,
+    add_pollution_columns,
+    area_summary,
+    clean_gps,
+    find_altitude_column,
+    read_sensor_csv,
+)
+
 
 # ==========================================
 # QAIDO APPLICATION PATHS
 # ==========================================
-BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = BASE_DIR / "data"
 APP_CODE_DIR = Path(__file__).resolve().parent
 
 if getattr(sys, "frozen", False):
@@ -23,20 +34,31 @@ else:
     USER_DATA_DIR = APP_CODE_DIR
 
 DATA_DIR = USER_DATA_DIR / "data"
+ASSETS_DIR = APP_CODE_DIR / "assets"
 
 INPUT_CSV = DATA_DIR / "sensor_data.csv"
 OUTPUT_CSV = USER_DATA_DIR / "organized_sensor_data.csv"
 
 QAOA_SCRIPT = APP_CODE_DIR / "qaoa_test.py"
 
+# Put your pictures in the "assets" folder with these names
+LOGO_IMAGE = ASSETS_DIR / "logo.png"
+BANNER_IMAGE = ASSETS_DIR / "banner.png"
+
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 st.set_page_config(
     page_title="QAIDO | Quantum Data Organizer",
-    page_icon="⚛️",
+    page_icon=str(LOGO_IMAGE) if LOGO_IMAGE.exists() else "⚛️",
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
+GROUP_COLORS = {
+    "Higher pollution": "#F43F5E",
+    "Lower pollution": "#22D3EE",
+    "Same level": "#94A3B8",
+}
 
 
 # ==========================================
@@ -48,10 +70,26 @@ def load_sensor_data(path):
         return None
 
     try:
-        return pd.read_csv(path)
+        return read_sensor_csv(path)
     except Exception as error:
         st.error(f"Could not read CSV: {error}")
         return None
+
+
+def load_organized_data():
+    """The QAOA results (has the qaido_group column), or None."""
+    organized = load_sensor_data(OUTPUT_CSV)
+    # Old result files (made by the old engine) are skipped. Run QAOA again.
+    if organized is None or not {"qaido_group", "pollution_score"}.issubset(organized.columns):
+        return None
+    return fix_time(organized)
+
+
+def fix_time(data):
+    """Real dates become dates. Seconds (from time_s) stay as numbers."""
+    if "timestamp" in data.columns and not pd.api.types.is_numeric_dtype(data["timestamp"]):
+        data["timestamp"] = pd.to_datetime(data["timestamp"], errors="coerce")
+    return data
 
 
 def get_numeric_average(df, column):
@@ -62,7 +100,7 @@ def get_numeric_average(df, column):
     return values.mean()
 
 
-def run_qaoa():
+def run_qaoa(feature_columns=None):
 
     if not QAOA_SCRIPT.exists():
         st.error("qaoa_test.py was not found.")
@@ -77,43 +115,40 @@ def run_qaoa():
 
     try:
         with st.spinner("QAIDO quantum engine is running..."):
-
             with redirect_stdout(stdout_buffer):
                 with redirect_stderr(stderr_buffer):
                     runpy.run_path(
                         str(QAOA_SCRIPT),
-                        run_name="__main__"
+                        run_name="__main__",
+                        init_globals={"QAOA_FEATURES": feature_columns},
                     )
 
-        st.session_state["qaoa_stdout"] = stdout_buffer.getvalue()
-        st.session_state["qaoa_stderr"] = stderr_buffer.getvalue()
         st.session_state["qaoa_returncode"] = 0
 
-        st.success("QAOA execution completed!")
-
     except Exception as error:
-
-        st.session_state["qaoa_stdout"] = stdout_buffer.getvalue()
-        st.session_state["qaoa_stderr"] = (
-            stderr_buffer.getvalue() + "\n" + str(error)
-        )
+        stderr_buffer.write("\n" + str(error))
         st.session_state["qaoa_returncode"] = 1
 
-        st.error("QAOA execution failed. Check the engine output.")
+    st.session_state["qaoa_stdout"] = stdout_buffer.getvalue()
+    st.session_state["qaoa_stderr"] = stderr_buffer.getvalue()
 
-    st.session_state["qaoa_stdout"] = st.session_state.get("qaoa_stdout", "")
-    st.session_state["qaoa_stderr"] = st.session_state.get("qaoa_stderr", "")
-    st.session_state["qaoa_returncode"] = st.session_state.get("qaoa_returncode", 1)
-
-    if st.session_state.get("qaoa_returncode", 1) == 0:
+    if st.session_state["qaoa_returncode"] == 0:
         st.success("QAOA execution completed!")
     else:
         st.error("QAOA execution failed. Check the engine output.")
 
 
 # ==========================================
-# APPLICATION HEADER
+# APPLICATION HEADER (WITH IMAGES)
 # ==========================================
+
+# Small logo in the top-left corner of the sidebar
+if LOGO_IMAGE.exists():
+    st.logo(str(LOGO_IMAGE), size="large")
+
+# Big banner picture across the top of the page
+if BANNER_IMAGE.exists():
+    st.image(str(BANNER_IMAGE), width="stretch")
 
 st.markdown(
     """
@@ -132,7 +167,10 @@ st.markdown(
 # ==========================================
 # SIDEBAR
 # ==========================================
-
+ASSETS = Path(__file__).resolve().parent / "assets"
+left, right = st.sidebar.columns(2)
+left.image(str(ASSETS / "pic1.png"), width="stretch")
+right.image(str(ASSETS / "pic2.png"), width="stretch")
 st.sidebar.title("QAIDO NAVIGATION")
 
 page = st.sidebar.radio(
@@ -140,8 +178,9 @@ page = st.sidebar.radio(
     [
         "Dashboard",
         "QAOA Engine",
+        "Pollution Groups",
+        "Pollution Map",
         "Sensor Monitoring",
-        "GPS Mapping",
         "Data Organizer"
     ]
 )
@@ -153,6 +192,7 @@ st.sidebar.write("Engine: Qiskit")
 st.sidebar.write("Interface: Streamlit")
 st.sidebar.write("Mode: Local simulation")
 st.sidebar.write("Made By Max")
+
 # ==========================================
 # CSV UPLOAD
 # ==========================================
@@ -166,15 +206,10 @@ uploaded_file = st.sidebar.file_uploader(
 
 if uploaded_file is not None:
     try:
-        uploaded_df = pd.read_csv(uploaded_file)
+        uploaded_df = read_sensor_csv(uploaded_file)
 
-        required_columns = [
-            "timestamp",
-            "pm25",
-            "pm10",
-            "mq5_adc",
-            "mq9_adc"
-        ]
+        # Short names like mq5, mq9, lat, lon are renamed automatically
+        required_columns = ["pm25", "pm10", "mq5_adc", "mq9_adc"]
 
         missing = [
             col for col in required_columns
@@ -182,18 +217,15 @@ if uploaded_file is not None:
         ]
 
         if missing:
-            st.sidebar.error(
-                "Missing columns: " + ", ".join(missing)
-            )
+            st.sidebar.error("Missing columns: " + ", ".join(missing))
         else:
-            uploaded_file.seek(0)
-            INPUT_CSV.write_bytes(uploaded_file.getvalue())
+            # Save as a clean CSV so every part of QAIDO can read it
+            uploaded_df.to_csv(INPUT_CSV, index=False)
             st.sidebar.success("CSV uploaded successfully!")
 
     except Exception as error:
         st.sidebar.error(f"Upload error: {error}")
 
-# LOAD DATA
 # ==========================================
 # LOAD DATA
 # ==========================================
@@ -207,18 +239,17 @@ if df is None:
     )
     st.stop()
 
-# TEMPORARY DATASET VERIFICATION
+df = fix_time(df)
 
-st.subheader("Dataset Verification")
-st.write("Total records:", len(df))
-st.write("Columns:", list(df.columns))
-st.dataframe(df)
+# Adds pollution_score (0-100), pm25_aqi and pm25_level
+df = add_pollution_columns(df)
 
-if "timestamp" in df.columns:
-    df["timestamp"] = pd.to_datetime(
-        df["timestamp"],
-        errors="coerce"
-    )
+organized = load_organized_data()
+
+with st.expander("Dataset check (click to open)"):
+    st.write("Total records:", len(df))
+    st.write("Columns:", list(df.columns))
+    st.dataframe(df, width="stretch")
 
 # ==========================================
 # DASHBOARD
@@ -233,11 +264,7 @@ if page == "Dashboard":
     average_pm25 = get_numeric_average(df, "pm25")
     average_pm10 = get_numeric_average(df, "pm10")
 
-    group_count = (
-        df["qaido_group"].nunique()
-        if "qaido_group" in df.columns
-        else 0
-    )
+    group_count = organized["qaido_group"].nunique() if organized is not None else 0
 
     col1, col2, col3, col4 = st.columns(4)
 
@@ -245,6 +272,20 @@ if page == "Dashboard":
     col2.metric("Average PM2.5", f"{average_pm25:.2f}")
     col3.metric("Average PM10", f"{average_pm10:.2f}")
     col4.metric("QAOA Groups", group_count)
+
+    if organized is None:
+        st.info("Open **QAOA Engine** and press RUN to create the pollution groups.")
+
+    # Quick "where is it worst" card
+    area_df = add_area_column(df)
+    areas = area_summary(area_df)
+    if not areas.empty:
+        worst = areas.iloc[0]
+        st.warning(
+            f"📍 Most polluted area right now: **{worst['area']}** "
+            f"(score {worst['pollution_score']:.0f} / 100, "
+            f"{int(worst['readings'])} readings). See **Pollution Map** for details."
+        )
 
     st.divider()
 
@@ -254,26 +295,16 @@ if page == "Dashboard":
         st.subheader("PM2.5 Readings")
 
         if "pm25" in df.columns:
-            chart = px.line(
-                df,
-                x="timestamp",
-                y="pm25",
-                markers=True,
-                title="PM2.5 over time"
-            )
+            chart = px.line(df, x="timestamp", y="pm25", markers=True,
+                            title="PM2.5 over time")
             st.plotly_chart(chart, width="stretch")
 
     with right:
         st.subheader("PM10 Readings")
 
         if "pm10" in df.columns:
-            chart = px.line(
-                df,
-                x="timestamp",
-                y="pm10",
-                markers=True,
-                title="PM10 over time"
-            )
+            chart = px.line(df, x="timestamp", y="pm10", markers=True,
+                            title="PM10 over time")
             st.plotly_chart(chart, width="stretch")
 
     st.subheader("Recent Sensor Records")
@@ -289,47 +320,287 @@ elif page == "QAOA Engine":
     st.title("Quantum Optimization Engine")
 
     st.write(
-        "Execute your existing QAOA program using the selected "
-        "sensor dataset."
+        "QAOA splits your readings into two groups that are as different "
+        "as possible. The group with the higher pollution score is marked "
+        "**Higher pollution**."
     )
 
     st.info(
-        "The interface runs qaoa_test.py without replacing "
-        "your existing QAOA functions."
+        "To stay fast on the free plan, QAIDO uses at most 10 qubits. "
+        "If you have more than 10 readings, it groups them by area (or by "
+        "similar pollution level) first."
+    )
+
+    # Choose which CSV columns the quantum engine reads
+    all_labels = {**POLLUTANT_LABELS, **CONTEXT_LABELS}
+    available = [
+        c for c in POLLUTANT_COLUMNS + CONTEXT_COLUMNS
+        if c in df.columns and pd.to_numeric(df[c], errors="coerce").notna().any()
+    ]
+    chosen = st.multiselect(
+        "Columns the quantum engine reads",
+        options=available,
+        default=[c for c in DEFAULT_QAOA_FEATURES if c in available],
+        format_func=lambda c: all_labels.get(c, c),
+        help="Pollutants count fully. Temperature, pressure, height and GPS "
+             "count half, so readings taken in the same place and conditions "
+             "are more likely to end up together.",
     )
 
     if st.button("RUN QAOA OPTIMIZATION", type="primary"):
-        run_qaoa()
+        if not any(c in POLLUTANT_COLUMNS for c in chosen):
+            st.error("Pick at least one pollutant (PM2.5, PM10, MQ5 or MQ9).")
+        else:
+            run_qaoa(chosen)
+        organized = load_organized_data()
 
     if "qaoa_returncode" in st.session_state:
-
         if st.session_state["qaoa_returncode"] == 0:
-
-            if OUTPUT_CSV.exists():
-                st.success("Organized sensor data was generated.")
-
-            st.subheader("Quantum Engine Output")
-
-            st.code(
-                st.session_state.get("qaoa_stdout", ""),
-                language="text"
-            )
-
+            with st.expander("Quantum engine output", expanded=False):
+                st.code(st.session_state.get("qaoa_stdout", ""), language="text")
         else:
             st.error("The QAOA program returned an error.")
+            st.code(st.session_state.get("qaoa_stderr", ""), language="text")
 
-            st.code(
-                st.session_state.get("qaoa_stderr", ""),
-                language="text"
+    if organized is not None:
+        if "qaoa_quality_pct" in organized.columns:
+            quality = organized["qaoa_quality_pct"].iloc[0]
+            st.metric(
+                "Quantum answer quality",
+                f"{quality:.0f}%",
+                help="Compared with the best split found by checking every "
+                     "possible split on a normal computer.",
             )
+        st.subheader("Latest Organized Results")
+        st.dataframe(organized, width="stretch")
+        st.caption("Open **Pollution Groups** to see what the groups mean.")
 
-    if OUTPUT_CSV.exists():
-        result_df = load_sensor_data(OUTPUT_CSV)
 
-        if result_df is not None:
-            st.subheader("Latest Organized Results")
-            st.dataframe(result_df, width="stretch")
+# ==========================================
+# POLLUTION GROUPS (MOST POLLUTED GROUP)
+# ==========================================
 
+elif page == "Pollution Groups":
+
+    st.title("Most Polluted Group")
+
+    if organized is None:
+        st.info("Run the QAOA engine first. Then come back here.")
+        st.stop()
+
+    pollutants = [c for c in POLLUTANT_COLUMNS if c in organized.columns]
+
+    groups = (
+        organized.groupby("pollution_category")
+        .agg(
+            readings=("qaido_group", "size"),
+            pollution_score=("pollution_score", "mean"),
+            **{c: (c, "mean") for c in pollutants},
+        )
+        .sort_values("pollution_score", ascending=False)
+    )
+
+    worst_name = groups.index[0]
+    worst = organized[organized["pollution_category"] == worst_name]
+    others = organized[organized["pollution_category"] != worst_name]
+
+    # --- Headline cards ---
+    st.subheader(f"🔴 {worst_name}")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Readings in it", f"{len(worst)} of {len(organized)}")
+    c2.metric("Its pollution score", f"{worst['pollution_score'].mean():.0f} / 100")
+    c3.metric("Average PM2.5", f"{worst['pm25'].mean():.1f} µg/m³" if "pm25" in worst.columns else "-")
+    if "pm25_level" in worst.columns:
+        st.caption(
+            "Usual air quality level (US EPA PM2.5 scale): "
+            f"**{worst['pm25_level'].mode().iloc[0]}**"
+        )
+
+    # --- Which pollutant makes it worse? ---
+    if not others.empty and pollutants:
+        st.subheader("Which pollutant makes this group worse?")
+        rows = []
+        for col in pollutants:
+            worst_avg = worst[col].mean()
+            other_avg = others[col].mean()
+            times = worst_avg / other_avg if other_avg else float("nan")
+            rows.append({
+                "Pollutant": POLLUTANT_LABELS.get(col, col),
+                "Most polluted group": round(worst_avg, 2),
+                "Other group": round(other_avg, 2),
+                "How many times higher": round(times, 2),
+            })
+        compare = pd.DataFrame(rows).sort_values(
+            "How many times higher", ascending=False
+        )
+        top = compare.iloc[0]
+        st.write(
+            f"The biggest difference is **{top['Pollutant']}**: it is about "
+            f"**{top['How many times higher']}×** higher than in the other group."
+        )
+        st.dataframe(compare, width="stretch", hide_index=True)
+
+        long = groups[pollutants].reset_index().melt(
+            id_vars="pollution_category", var_name="pollutant", value_name="average"
+        )
+        long["pollutant"] = long["pollutant"].map(POLLUTANT_LABELS)
+        chart = px.bar(
+            long, x="pollutant", y="average", color="pollution_category",
+            barmode="group", color_discrete_map=GROUP_COLORS,
+            title="Average reading per group",
+        )
+        st.plotly_chart(chart, width="stretch")
+
+    # --- When and where ---
+    left, right = st.columns(2)
+
+    with left:
+        if "timestamp" in organized.columns:
+            st.subheader("When did it happen?")
+            chart = px.scatter(
+                organized, x="timestamp", y="pollution_score",
+                color="pollution_category", color_discrete_map=GROUP_COLORS,
+                title="Pollution score over time",
+            )
+            st.plotly_chart(chart, width="stretch")
+            if worst["timestamp"].notna().any():
+                st.caption(
+                    f"Most polluted readings: from {worst['timestamp'].min()} "
+                    f"to {worst['timestamp'].max()}"
+                )
+
+    with right:
+        if "area" in worst.columns:
+            st.subheader("Where did it happen?")
+            area_counts = worst["area"].value_counts().reset_index()
+            area_counts.columns = ["area", "readings"]
+            chart = px.bar(
+                area_counts, x="area", y="readings",
+                color_discrete_sequence=[GROUP_COLORS["Higher pollution"]],
+                title="Areas inside the most polluted group",
+            )
+            st.plotly_chart(chart, width="stretch")
+
+    st.subheader("Most polluted readings")
+    st.dataframe(
+        worst.sort_values("pollution_score", ascending=False),
+        width="stretch",
+    )
+
+
+# ==========================================
+# POLLUTION MAP (WHERE ARE THE POLLUTANTS?)
+# ==========================================
+
+elif page == "Pollution Map":
+
+    st.title("Pollution Map")
+    st.caption("Shows where each reading was taken and how polluted it was.")
+
+    if not {"latitude", "longitude"}.issubset(df.columns):
+        st.warning("Latitude and longitude columns are missing.")
+        st.stop()
+
+    map_df = clean_gps(df)
+
+    if map_df.empty:
+        st.warning("No valid GPS coordinates found.")
+        st.stop()
+
+    # Bring in the QAOA group if we have it (same row order as the input)
+    if organized is not None and len(organized) == len(df) and "reading_no" in organized.columns:
+        map_df = map_df.merge(
+            organized[["reading_no", "pollution_category"]],
+            on="reading_no", how="left",
+        )
+
+    options = ["pollution_score"] + [c for c in POLLUTANT_COLUMNS if c in map_df.columns]
+
+    c1, c2 = st.columns(2)
+    pollutant = c1.selectbox(
+        "Show pollutant", options, format_func=lambda c: POLLUTANT_LABELS.get(c, c)
+    )
+    area_size = c2.select_slider(
+        "Area size (meters)", options=[25, 50, 100, 250, 500, 1000], value=100,
+        help="QAIDO cuts the map into squares this big and calls each one an area. "
+             "If your CSV has an 'area' column, that is used instead.",
+    )
+
+    map_df = add_area_column(map_df, cell_meters=area_size)
+    map_df["dot_size"] = map_df[pollutant].fillna(0) - map_df[pollutant].min() + 1
+
+    hover = ["timestamp", "area", find_altitude_column(map_df)] + [c for c in POLLUTANT_COLUMNS if c in map_df.columns]
+    if "pm25_level" in map_df.columns:
+        hover.append("pm25_level")
+    if "pollution_category" in map_df.columns:
+        hover.append("pollution_category")
+    hover = [c for c in hover if c in map_df.columns]
+
+    fig = px.scatter_map(
+        map_df,
+        lat="latitude",
+        lon="longitude",
+        color=pollutant,
+        size="dot_size",
+        size_max=22,
+        color_continuous_scale="YlOrRd",
+        hover_name="area",
+        hover_data={c: True for c in hover} | {"dot_size": False},
+        zoom=16,
+        height=520,
+        map_style="carto-darkmatter",
+        labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant)},
+    )
+    fig.update_layout(margin=dict(l=0, r=0, t=0, b=0))
+    st.plotly_chart(fig, width="stretch")
+    st.caption("Bigger and redder dot = more pollution.")
+
+    with st.expander("Map not showing? Open the simple GPS chart"):
+        st.plotly_chart(
+            px.scatter(
+                map_df, x="longitude", y="latitude", color=pollutant,
+                color_continuous_scale="YlOrRd", hover_name="area",
+                labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant)},
+            ),
+            width="stretch",
+        )
+
+    # --- Ranking of areas ---
+    st.subheader("Which area has the most pollutants?")
+    areas = area_summary(map_df).sort_values(pollutant, ascending=False)
+
+    worst = areas.iloc[0]
+    st.error(
+        f"📍 **{worst['area']}** has the highest "
+        f"{POLLUTANT_LABELS.get(pollutant, pollutant)}: **{worst[pollutant]:.2f}** "
+        f"(average of {int(worst['readings'])} readings, "
+        f"around {worst['latitude']:.5f}, {worst['longitude']:.5f})."
+    )
+
+    chart = px.bar(
+        areas, x="area", y=pollutant, color=pollutant,
+        color_continuous_scale="YlOrRd",
+        labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant)},
+        title="Areas ranked from most to least polluted",
+    )
+    st.plotly_chart(chart, width="stretch")
+    st.dataframe(areas, width="stretch", hide_index=True)
+
+    # --- Height (useful when the sensor is flying or falling) ---
+    alt_col = find_altitude_column(df)
+    if alt_col:
+        st.subheader("At what height is the pollution?")
+        alt_df = df.copy()
+        alt_df[alt_col] = pd.to_numeric(alt_df[alt_col], errors="coerce")
+        chart = px.scatter(
+            alt_df.dropna(subset=[alt_col]),
+            x=pollutant, y=alt_col, color=pollutant,
+            color_continuous_scale="YlOrRd",
+            labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant),
+                    alt_col: f"Height ({alt_col}, m)"},
+            title="Pollution at each height",
+        )
+        st.plotly_chart(chart, width="stretch")
 
 # ==========================================
 # SENSOR MONITORING
@@ -344,96 +615,26 @@ elif page == "Sensor Monitoring":
         "Live ESP32 streaming will be integrated later."
     )
 
-    sensor_columns = [
-        "mq5_adc",
-        "mq9_adc",
-        "pm25",
-        "pm10"
-    ]
+    sensor_columns = ["mq5_adc", "mq9_adc", "pm25", "pm10"]
 
     cols = st.columns(4)
 
     for i, sensor in enumerate(sensor_columns):
         if sensor in df.columns:
-            latest = pd.to_numeric(
-                df[sensor],
-                errors="coerce"
-            ).dropna()
-
+            latest = pd.to_numeric(df[sensor], errors="coerce").dropna()
             value = latest.iloc[-1] if not latest.empty else 0
-
-            cols[i].metric(
-                sensor.upper(),
-                f"{value:.2f}"
-            )
+            cols[i].metric(sensor.upper(), f"{value:.2f}")
 
     st.subheader("Sensor Reading History")
 
-    selected_sensor = st.selectbox(
-        "Select sensor",
-        sensor_columns
-    )
+    selected_sensor = st.selectbox("Select sensor", sensor_columns)
 
     if selected_sensor in df.columns:
-        chart = px.line(
-            df,
-            x="timestamp",
-            y=selected_sensor,
-            markers=True,
-            title=f"{selected_sensor.upper()} history"
-        )
-
+        chart = px.line(df, x="timestamp", y=selected_sensor, markers=True,
+                        title=f"{selected_sensor.upper()} history")
         st.plotly_chart(chart, width="stretch")
 
     st.dataframe(df, width="stretch")
-
-
-# ==========================================
-# GPS MAPPING
-# ==========================================
-
-elif page == "GPS Mapping":
-
-    st.title("Sensor GPS Mapping")
-
-    if {"latitude", "longitude"}.issubset(df.columns):
-
-        map_df = df.copy()
-
-        map_df["latitude"] = pd.to_numeric(
-            map_df["latitude"],
-            errors="coerce"
-        )
-
-        map_df["longitude"] = pd.to_numeric(
-            map_df["longitude"],
-            errors="coerce"
-        )
-
-        map_df = map_df.dropna(
-            subset=["latitude", "longitude"]
-        )
-
-        if not map_df.empty:
-            st.map(
-                map_df,
-                latitude="latitude",
-                longitude="longitude",
-                size=30
-            )
-
-            st.subheader("GPS Coordinates")
-            st.dataframe(
-                map_df[
-                    ["timestamp", "latitude", "longitude"]
-                ],
-                width="stretch"
-            )
-        else:
-            st.warning("No valid GPS coordinates found.")
-
-    else:
-        st.warning("Latitude and longitude columns are missing.")
 
 
 # ==========================================
@@ -447,31 +648,22 @@ elif page == "Data Organizer":
     st.subheader("Original Sensor Dataset")
     st.dataframe(df, width="stretch")
 
-    if OUTPUT_CSV.exists():
+    if organized is not None:
+        st.subheader("Organized Dataset")
+        st.dataframe(organized, width="stretch")
 
-        organized = load_sensor_data(OUTPUT_CSV)
-
-        if organized is not None:
-
-            st.subheader("Organized Dataset")
-            st.dataframe(
-                organized,
-                width="stretch"
-            )
-
-            st.download_button(
-                label="Download Organized CSV",
-                data=OUTPUT_CSV.read_bytes(),
-                file_name="organized_sensor_data.csv",
-                mime="text/csv"
-            )
-
+        st.download_button(
+            label="Download Organized CSV",
+            data=OUTPUT_CSV.read_bytes(),
+            file_name="organized_sensor_data.csv",
+            mime="text/csv"
+        )
     else:
         st.info("Run the QAOA engine to generate organized results.")
 
     st.download_button(
         label="Download Original CSV",
-        data=INPUT_CSV.read_bytes(),
+        data=df.to_csv(index=False).encode("utf-8"),
         file_name="sensor_data.csv",
         mime="text/csv"
     )
