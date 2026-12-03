@@ -442,7 +442,9 @@ elif page == "Pollution Groups":
         )
         .sort_values("pollution_score", ascending=False)
     )
-
+    if groups.empty:
+        st.warning("No groups found yet. Go to QAOA Engine and press RUN again.")
+        st.stop()
     worst_name = groups.index[0]
     worst = organized[organized["pollution_category"] == worst_name]
     others = organized[organized["pollution_category"] != worst_name]
