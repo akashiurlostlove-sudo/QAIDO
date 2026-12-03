@@ -179,7 +179,7 @@ st.markdown(
 ASSETS = Path(__file__).resolve().parent / "assets"
 st.sidebar.image(
     [str(ASSETS / "pic1.png"), str(ASSETS / "pic2.png")],
-    width=70,
+    width=80,
 )
 import json
 COUNT_FILE = Path(__file__).resolve().parent / "counts.json"
