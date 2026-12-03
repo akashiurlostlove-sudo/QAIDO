@@ -180,6 +180,23 @@ ASSETS = Path(__file__).resolve().parent / "assets"
 left, right = st.sidebar.columns(2)
 left.image(str(ASSETS / "pic1.png"), width="stretch")
 right.image(str(ASSETS / "pic2.png"), width="stretch")
+import json
+COUNT_FILE = Path(__file__).resolve().parent / "counts.json"
+counts = json.loads(COUNT_FILE.read_text()) if COUNT_FILE.exists() else {"visits": 0, "hearts": 0}
+
+# Count each visitor once
+if "visited" not in st.session_state:
+    st.session_state["visited"] = True
+    counts["visits"] += 1
+    COUNT_FILE.write_text(json.dumps(counts))
+
+# Heart button (one heart per visit)
+if st.sidebar.button("❤️ Heart this app", disabled=st.session_state.get("hearted", False)):
+    st.session_state["hearted"] = True
+    counts["hearts"] += 1
+    COUNT_FILE.write_text(json.dumps(counts))
+
+st.sidebar.write(f"👀 Visits: {counts['visits']}   ❤️ Hearts: {counts['hearts']}")
 st.sidebar.title("QAIDO NAVIGATION")
 
 page = st.sidebar.radio(
