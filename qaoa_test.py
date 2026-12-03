@@ -36,6 +36,12 @@ if not INPUT_CSV.exists():
     )
 
 df = pd.read_csv(INPUT_CSV)
+df = pd.read_csv(INPUT_CSV, sep=None, engine="python")
+df.columns = [str(c).strip().lower() for c in df.columns]
+df = df.rename(columns={"mq5": "mq5_adc", "mq9": "mq9_adc"})
+if "timestamp" not in df.columns:
+    df["timestamp"] = df["time_s"] if "time_s" in df.columns else range(len(df))
+df = df.head(10)
 print("\nCSV successfully loaded!")
 print(df.head())
 print("\nRows:", len(df))

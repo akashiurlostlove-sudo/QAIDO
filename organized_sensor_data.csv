@@ -1,6 +1,6 @@
-timestamp,mq5_adc,mq5_ppm,mq9_adc,mq9_ppm,pm25,pm10,latitude,longitude,altitude,speed,gps_fix,qaido_group,pollution_category
-2026-12-03 10:00:03,1800,,2100,,45,65,10.3159,123.8856,18,1.2,True,Group A,Higher pollution
-2026-12-03 10:00:04,1850,,2150,,48,69,10.316,123.8857,20,1.5,True,Group A,Higher pollution
-2026-12-03 10:00:01,1250,,1400,,12,18,10.3157,123.8854,15,0.5,True,Group B,Lower pollution
-2026-12-03 10:00:02,1260,,1420,,13,19,10.3158,123.8855,16,0.6,True,Group B,Lower pollution
-2026-12-03 10:00:05,1200,,1350,,8,12,10.3161,123.8858,22,1.7,True,Group B,Lower pollution
+|,timestamp,|.1,mq5_adc,|.2,mq5_ppm,|.3,mq9_adc,|.4,mq9_ppm,|.5,pm25,|.6,pm10,|.7,latitude,|.8,longitude,|.9,altitude,|.10,speed,|.11,gps_fix,|.12,qaido_group,pollution_category
+2026-12-03,10:00:03,|,1800,|,,|,2100,|,,|,45,|,65,|,10.3159,|,123.8856,|,18,|,1.2,|,True,|,Group A,Higher pollution
+2026-12-03,10:00:04,|,1850,|,,|,2150,|,,|,48,|,69,|,10.316,|,123.8857,|,20,|,1.5,|,True,|,Group A,Higher pollution
+2026-12-03,10:00:01,|,1250,|,,|,1400,|,,|,12,|,18,|,10.3157,|,123.8854,|,15,|,0.5,|,True,|,Group B,Lower pollution
+2026-12-03,10:00:02,|,1260,|,,|,1420,|,,|,13,|,19,|,10.3158,|,123.8855,|,16,|,0.6,|,True,|,Group B,Lower pollution
+2026-12-03,10:00:05,|,1200,|,,|,1350,|,,|,8,|,12,|,10.3161,|,123.8858,|,22,|,1.7,|,True,|,Group B,Lower pollution
