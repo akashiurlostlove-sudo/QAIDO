@@ -388,6 +388,8 @@ df["pollution_category"] = df["qaido_group"].apply(
 )
 
 # Sort records by pollution category and timestamp
+from qaido_utils import add_pollution_columns
+df = add_pollution_columns(df)
 organized_df = df.sort_values(
     by=["pollution_category", "timestamp"]
 )

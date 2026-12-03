@@ -191,12 +191,32 @@ if "visited" not in st.session_state:
     COUNT_FILE.write_text(json.dumps(counts))
 
 # Heart button (one heart per visit)
+import json
+import gspread
+
+@st.cache_resource
+def get_sheet():
+    info = json.loads(st.secrets["gcp_json"])
+    return gspread.service_account_from_dict(info).open("qaido_counts").sheet1
+
+sheet = get_sheet()
+
+def read_counts():
+    v, h = sheet.get("A2:B2")[0]
+    return int(v), int(h)
+
+if "visited" not in st.session_state:
+    st.session_state["visited"] = True
+    v, h = read_counts()
+    sheet.update_acell("A2", v + 1)
+
 if st.sidebar.button("❤️ Heart this app", disabled=st.session_state.get("hearted", False)):
     st.session_state["hearted"] = True
-    counts["hearts"] += 1
-    COUNT_FILE.write_text(json.dumps(counts))
+    v, h = read_counts()
+    sheet.update_acell("B2", h + 1)
 
-st.sidebar.write(f"👀 Visits: {counts['visits']}   ❤️ Hearts: {counts['hearts']}")
+v, h = read_counts()
+st.sidebar.write(f"👀 Visits: {v}   ❤️ Hearts: {h}")   ❤️ Hearts: {counts['hearts']}")
 st.sidebar.title("QAIDO NAVIGATION")
 
 page = st.sidebar.radio(
