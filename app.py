@@ -236,6 +236,7 @@ st.sidebar.write("Engine: Qiskit")
 st.sidebar.write("Interface: Streamlit")
 st.sidebar.write("Mode: Local simulation")
 st.sidebar.write("Made By Max")
+st.sidebar.write("RSTF, PROJECT IGMAT")
 
 # ==========================================
 # CSV UPLOAD
