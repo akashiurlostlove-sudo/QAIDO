@@ -216,7 +216,7 @@ if st.sidebar.button("❤️ Heart this app", disabled=st.session_state.get("hea
     sheet.update_acell("B2", h + 1)
 
 v, h = read_counts()
-st.sidebar.write(f"👀 Visits: {v}   ❤️ Hearts: {h}")   ❤️ Hearts: {counts['hearts']}")
+st.sidebar.write(f"👀 Visits: {v}   ❤️ Hearts: {h}")
 st.sidebar.title("QAIDO NAVIGATION")
 
 page = st.sidebar.radio(
