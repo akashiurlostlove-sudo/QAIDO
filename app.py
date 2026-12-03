@@ -539,7 +539,6 @@ elif page == "Pollution Groups":
 # ==========================================
 
 elif page == "Pollution Map":
-    "Health Warnings",
 
     st.title("Pollution Map")
     st.caption("Shows where each reading was taken and how polluted it was.")
@@ -649,8 +648,7 @@ elif page == "Pollution Map":
         )
         st.plotly_chart(chart, width="stretch")
 
-#
-# elif page == "Health Warnings":
+elif page == "Health Warnings":
 
     st.title("⚠️ Health Warnings")
 
@@ -793,6 +791,7 @@ elif page == "Pollution Map":
             "- U.S. Environmental Protection Agency. (2024). *Final updates to the Air Quality Index (AQI) for particulate matter: Fact sheet*. https://www.epa.gov/system/files/documents/2024-02/pm-naaqs-air-quality-index-fact-sheet.pdf\n"
             "- World Health Organization. (2021). *WHO global air quality guidelines*. https://www.ncbi.nlm.nih.gov/books/NBK574591/"
         )
+
 
 #  ==========================================
 # SENSOR MONITORING
