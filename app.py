@@ -223,6 +223,7 @@ page = st.sidebar.radio(
         "QAOA Engine",
         "Pollution Groups",
         "Pollution Map",
+        "Health Warnings",
         "Sensor Monitoring",
         "Data Organizer"
     ]
@@ -538,6 +539,7 @@ elif page == "Pollution Groups":
 # ==========================================
 
 elif page == "Pollution Map":
+    "Health Warnings",
 
     st.title("Pollution Map")
     st.caption("Shows where each reading was taken and how polluted it was.")
@@ -647,7 +649,152 @@ elif page == "Pollution Map":
         )
         st.plotly_chart(chart, width="stretch")
 
-# ==========================================
+#
+# elif page == "Health Warnings":
+
+    st.title("⚠️ Health Warnings")
+
+    if organized is None or "pollution_category" not in organized.columns:
+        st.info("Run the QAOA engine first. Then come back here.")
+        st.stop()
+
+    scores = organized.groupby("pollution_category")["pollution_score"].mean()
+    if scores.empty:
+        st.warning("No groups found yet. Go to QAOA Engine and press RUN again.")
+        st.stop()
+
+    worst_name = scores.idxmax()
+    worst = organized[organized["pollution_category"] == worst_name]
+    others = organized[organized["pollution_category"] != worst_name]
+
+    HEALTH_INFO = {
+        "pm25": {
+            "name": "PM2.5 (fine dust and smoke)",
+            "body": "These tiny particles go deep into your lungs and can even get into your blood. They can cause coughing, a sore throat, trouble breathing and asthma attacks. Over a long time they raise the risk of heart and lung disease.",
+            "avoid": [
+                "Stay indoors and close the windows and doors.",
+                "Use an air purifier with a HEPA filter if you have one.",
+                "Do not exercise hard outside. Walk instead of run.",
+                "Wear a well-fitted N95 or KN95 mask outside (a cloth mask does not stop it).",
+                "Children, older people and people with asthma or heart problems should be extra careful.",
+            ],
+            "source": "U.S. EPA (2024); WHO (2021)",
+        },
+        "pm10": {
+            "name": "PM10 (dust, pollen, road dust)",
+            "body": "These particles get stuck in your nose, throat and upper lungs. They can cause coughing, sneezing, itchy eyes and can make asthma worse.",
+            "avoid": [
+                "Stay away from dusty roads and building sites.",
+                "Close the windows when it is dusty or windy.",
+                "Wear an N95 or KN95 mask outside.",
+                "Wash your face and hands and drink water after being outside.",
+            ],
+            "source": "U.S. EPA (2024); WHO (2021)",
+        },
+        "mq5_adc": {
+            "name": "MQ5 gas (LPG, natural gas, methane)",
+            "body": "In a small space these gases push out the oxygen in the air. This can cause headache, dizziness, feeling sleepy and feeling sick to your stomach. The biggest danger is fire or explosion.",
+            "avoid": [
+                "Do NOT light a match, lighter or stove, and do not switch lights or electric things on or off.",
+                "Open the windows and doors to let fresh air in.",
+                "Turn off the gas tank or gas valve if it is safe to do so.",
+                "Leave the area, then call the fire department or your gas supplier.",
+            ],
+            "source": "UK Health Security Agency (2024)",
+        },
+        "mq9_adc": {
+            "name": "MQ9 gas (carbon monoxide and burnable gases)",
+            "body": "Carbon monoxide has no color and no smell. It stops your blood from carrying oxygen. Signs are headache, dizziness, weakness, upset stomach, vomiting, chest pain and confusion. A lot of it can make you pass out or die.",
+            "avoid": [
+                "Go outside into fresh air right away.",
+                "Never run a generator, car, charcoal grill or gas stove inside a closed room.",
+                "Open the windows and keep the room well ventilated.",
+                "If someone has headache, dizziness or vomiting, get medical help right away.",
+                "Put a carbon monoxide alarm at home.",
+            ],
+            "source": "CDC (n.d.)",
+        },
+    }
+
+    def pm_level(value, limits):
+        names = ["Good", "Moderate", "Unhealthy for sensitive groups",
+                 "Unhealthy", "Very unhealthy", "Hazardous"]
+        for limit, name in zip(limits, names):
+            if value <= limit:
+                return name
+        return "Hazardous"
+
+    def gas_level(col):
+        values = pd.to_numeric(organized[col], errors="coerce").dropna()
+        normal = values[values <= values.quantile(0.25)].median()
+        times = worst[col].mean() / normal if normal else 1
+        if times >= 1.5:
+            return "High", times
+        if times >= 1.2:
+            return "Above normal", times
+        return "Normal", times
+
+    checks = []
+    for col in [c for c in ["pm25", "pm10", "mq5_adc", "mq9_adc"] if c in worst.columns]:
+        avg = pd.to_numeric(worst[col], errors="coerce").mean()
+        other_avg = pd.to_numeric(others[col], errors="coerce").mean() if not others.empty else avg
+        times_other = avg / other_avg if other_avg else 1
+
+        if col == "pm25":
+            level = pm_level(avg, [9.0, 35.4, 55.4, 125.4, 225.4])
+            detail = f"{avg:.1f} µg/m³ (WHO says keep the daily average under 15)"
+        elif col == "pm10":
+            level = pm_level(avg, [54, 154, 254, 354, 424])
+            detail = f"{avg:.1f} µg/m³ (WHO says keep the daily average under 45)"
+        else:
+            level, times_normal = gas_level(col)
+            detail = f"{times_normal:.1f}× your normal air reading"
+
+        severity = {
+            "Good": 0, "Normal": 0, "Moderate": 1, "Above normal": 1,
+            "Unhealthy for sensitive groups": 2, "High": 2, "Unhealthy": 3,
+            "Very unhealthy": 4, "Hazardous": 5,
+        }[level]
+        checks.append((severity, times_other, col, level, detail))
+
+    checks.sort(key=lambda c: (c[0], c[1]), reverse=True)
+
+    for rank, (severity, times_other, col, level, detail) in enumerate(checks):
+        info = HEALTH_INFO[col]
+        text = (
+            f"**{info['name']}: {level}**  \n"
+            f"Level: {detail}  \n\n"
+            f"**How it affects your body:** {info['body']}  \n\n"
+            "**What to do:**  \n" + "  \n".join(f"- {tip}" for tip in info["avoid"])
+            + f"  \n\n*Source: {info['source']}*"
+        )
+        if rank == 0:
+            st.markdown("**Highest pollutant in the most polluted group:**")
+            if severity >= 2:
+                st.error(text)
+            elif severity == 1:
+                st.warning(text)
+            else:
+                st.success(text)
+        else:
+            with st.expander(f"{info['name']}: {level}"):
+                st.markdown(text)
+
+    st.caption(
+        "MQ5 and MQ9 give raw readings, not exact gas amounts, so their "
+        "level is compared with your own cleanest readings. This is a "
+        "warning, not a medical test. If you feel sick, get help."
+    )
+
+    with st.expander("📚 Sources"):
+        st.markdown(
+            "- Centers for Disease Control and Prevention. (n.d.). *Carbon monoxide poisoning basics*. https://www.cdc.gov/carbon-monoxide/about/index.html\n"
+            "- UK Health Security Agency. (2024). *Liquefied petroleum gas (LPG): General information*. https://www.gov.uk/government/publications/liquefied-petroleum-gas-lpg-health-effects-and-incident-management/liquefied-petroleum-gas-lpg-general-information\n"
+            "- U.S. Environmental Protection Agency. (2024). *Final updates to the Air Quality Index (AQI) for particulate matter: Fact sheet*. https://www.epa.gov/system/files/documents/2024-02/pm-naaqs-air-quality-index-fact-sheet.pdf\n"
+            "- World Health Organization. (2021). *WHO global air quality guidelines*. https://www.ncbi.nlm.nih.gov/books/NBK574591/"
+        )
+
+#  ==========================================
 # SENSOR MONITORING
 # ==========================================
 
