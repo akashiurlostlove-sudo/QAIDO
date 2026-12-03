@@ -3,3 +3,4 @@ qiskit
 numpy
 pandas
 plotly
+gspread
