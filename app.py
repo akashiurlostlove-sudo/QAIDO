@@ -177,9 +177,10 @@ st.markdown(
 # SIDEBAR
 # ==========================================
 ASSETS = Path(__file__).resolve().parent / "assets"
-left, right = st.sidebar.columns(2)
-left.image(str(ASSETS / "pic1.png"), width="stretch")
-right.image(str(ASSETS / "pic2.png"), width="stretch")
+st.sidebar.image(
+    [str(ASSETS / "pic1.png"), str(ASSETS / "pic2.png")],
+    width=70,
+)
 import json
 COUNT_FILE = Path(__file__).resolve().parent / "counts.json"
 counts = json.loads(COUNT_FILE.read_text()) if COUNT_FILE.exists() else {"visits": 0, "hearts": 0}
