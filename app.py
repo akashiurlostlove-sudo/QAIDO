@@ -197,7 +197,7 @@ import gspread
 @st.cache_resource
 def get_sheet():
     info = json.loads(st.secrets["gcp_json"])
-    return gspread.service_account_from_dict(info).open_by_key("1laEiVT66Y8rgmgTfp_L2raDT_zt__AxWf08j8jICz4E ").sheet1
+    return gspread.service_account_from_dict(info).open_by_key("1laEiVT66Y8rgmgTfp_L2raDT_zt__AxWf08j8jICz4E").sheet1
 
 sheet = get_sheet()
 
