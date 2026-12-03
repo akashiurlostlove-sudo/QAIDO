@@ -185,10 +185,7 @@ COUNT_FILE = Path(__file__).resolve().parent / "counts.json"
 counts = json.loads(COUNT_FILE.read_text()) if COUNT_FILE.exists() else {"visits": 0, "hearts": 0}
 
 # Count each visitor once
-if "visited" not in st.session_state:
-    st.session_state["visited"] = True
-    counts["visits"] += 1
-    COUNT_FILE.write_text(json.dumps(counts))
+    
 
 # Heart button (one heart per visit)
 import json
@@ -200,13 +197,14 @@ def get_sheet():
     return gspread.service_account_from_dict(info).open_by_key("1laEiVT66Y8rgmgTfp_L2raDT_zt__AxWf08j8jICz4E").sheet1
 
 sheet = get_sheet()
+st.sidebar.write("Sheet:", sheet.spreadsheet.title, sheet.title, sheet.get("A1:B2"))
 
 def read_counts():
     v, h = sheet.get("A2:B2")[0]
     return int(v), int(h)
 
-if "visited" not in st.session_state:
-    st.session_state["visited"] = True
+if "visit_counted" not in st.session_state:
+    st.session_state["visit_counted"] = True
     v, h = read_counts()
     sheet.update_acell("A2", v + 1)
 
