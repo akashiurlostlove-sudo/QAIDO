@@ -226,6 +226,7 @@ page = st.sidebar.radio(
         "Pollution Map",
         "Health Warnings",
         "Sensor Monitoring",
+        "Live Wind",
         "Data Organizer"
     ]
 )
@@ -828,6 +829,100 @@ elif page == "Sensor Monitoring":
         st.plotly_chart(chart, width="stretch")
 
     st.dataframe(df, width="stretch")
+
+# ==========================================
+# LIVE WIND
+# ==========================================
+
+elif page == "Live Wind":
+
+    import json as wind_json
+    import urllib.request
+    import plotly.graph_objects as go
+
+    st.title("🧭 Live Wind Compass")
+    st.caption("Live wind from Open-Meteo (free, no key). It updates by itself every 5 minutes.")
+
+    # Use the last good GPS point from the CSV. If GPS is 0,0, use Cebu City.
+    wind_lat, wind_lon, place = 10.3157, 123.8854, "Cebu City (default, no GPS in CSV)"
+    if {"latitude", "longitude"}.issubset(df.columns):
+        gps = df[["latitude", "longitude"]].apply(pd.to_numeric, errors="coerce").dropna()
+        gps = gps[(gps["latitude"] != 0) & (gps["longitude"] != 0)]
+        if not gps.empty:
+            wind_lat = float(gps["latitude"].iloc[-1])
+            wind_lon = float(gps["longitude"].iloc[-1])
+            place = "your CanSat's last GPS point"
+
+    @st.cache_data(ttl=300)
+    def get_wind(lat, lon):
+        url = (
+            "https://api.open-meteo.com/v1/forecast"
+            f"?latitude={lat:.4f}&longitude={lon:.4f}"
+            "&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m"
+            "&wind_speed_unit=kmh&timezone=auto"
+        )
+        with urllib.request.urlopen(url, timeout=10) as reply:
+            return wind_json.loads(reply.read().decode())["current"]
+
+    def direction_name(deg):
+        names = ["North", "North-East", "East", "South-East",
+                 "South", "South-West", "West", "North-West"]
+        return names[round(deg / 45) % 8]
+
+    @st.fragment(run_every=300)
+    def wind_compass():
+        try:
+            wind = get_wind(wind_lat, wind_lon)
+        except Exception as error:
+            st.error(f"Could not get live wind right now. Try again later. ({error})")
+            return
+
+        speed = float(wind["wind_speed_10m"])
+        gust = float(wind.get("wind_gusts_10m") or 0)
+        came_from = float(wind["wind_direction_10m"])
+        goes_to = (came_from + 180) % 360
+
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Wind speed", f"{speed:.1f} km/h")
+        c2.metric("Gusts", f"{gust:.1f} km/h")
+        c3.metric("Comes from", f"{direction_name(came_from)} ({came_from:.0f}°)")
+
+        # The arrow shows where the wind (and the pollution) is blowing TO
+        fig = go.Figure()
+        fig.add_trace(go.Scatterpolar(
+            r=[0, 1], theta=[goes_to, goes_to], mode="lines+markers",
+            line=dict(color="#22D3EE", width=6),
+            marker=dict(symbol="arrow", size=[0, 28], angleref="previous", color="#22D3EE"),
+            hoverinfo="skip",
+        ))
+        fig.update_layout(
+            showlegend=False, height=420,
+            margin=dict(l=40, r=40, t=30, b=30),
+            paper_bgcolor="rgba(0,0,0,0)",
+            polar=dict(
+                bgcolor="rgba(15,23,42,0.6)",
+                radialaxis=dict(range=[0, 1.1], visible=False),
+                angularaxis=dict(
+                    direction="clockwise", rotation=90,
+                    tickvals=[0, 45, 90, 135, 180, 225, 270, 315],
+                    ticktext=["N", "NE", "E", "SE", "S", "SW", "W", "NW"],
+                    tickfont=dict(size=16, color="#E2E8F0"),
+                ),
+            ),
+        )
+        st.plotly_chart(fig, width="stretch")
+
+        st.info(
+            f"The wind comes from the **{direction_name(came_from)}** and blows "
+            f"toward the **{direction_name(goes_to)}** at **{speed:.1f} km/h**. "
+            "Pollution in the air moves the same way as the arrow."
+        )
+        st.caption(
+            f"Location: {place} ({wind_lat:.4f}, {wind_lon:.4f}). "
+            f"Weather time: {wind.get('time', '')}. Data: Open-Meteo.com"
+        )
+
+    wind_compass()
 
 
 # ==========================================
