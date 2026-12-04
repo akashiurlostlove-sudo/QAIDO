@@ -85,7 +85,10 @@ def standard_names(df):
         ("mq5_adc", lambda c: c.startswith("mq5")),
         ("mq9_adc", lambda c: c.startswith("mq9")),
         ("pm25", lambda c: c.startswith("pm25")),
-        ("pm10", lambda c: c.startswith("pm10")),
+                ("temp", lambda c: c.startswith("temp")),
+        ("press", lambda c: c.startswith("press")),
+        ("rel_alt", lambda c: c.startswith("relalt")),
+        ("gps_alt", lambda c: c.startswith("gpsalt")),
         ("latitude", lambda c: c in ("lat", "latitude", "gpslat")),
         ("longitude", lambda c: c in ("lon", "lng", "long", "longitude", "gpslon", "gpslng")),
     ]
