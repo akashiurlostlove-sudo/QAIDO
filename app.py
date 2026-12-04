@@ -554,12 +554,12 @@ elif page == "Pollution Map":
     map_df = clean_gps(df)
 
     if map_df.empty:
-                st.warning(
+        st.warning(
             "No GPS location in this file yet. The GPS had no signal "
             "(lat and lon are 0), so QAIDO cannot place the readings on the map. "
             "Take readings outside with a clear sky so the GPS can lock on."
         )
-    st.stop()
+        st.stop()
 
     # Bring in the QAOA group if we have it (same row order as the input)
     if organized is not None and len(organized) == len(df) and "reading_no" in organized.columns:
