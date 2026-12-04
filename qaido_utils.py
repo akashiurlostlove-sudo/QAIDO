@@ -149,13 +149,42 @@ def read_sensor_csv(source):
 
 
 def clean_gps(df):
-    """Keeps only rows with real GPS points (drops empty and 0,0 points)."""
+    """
+    Keeps only rows with real GPS points.
+    Drops: empty points, points where lat OR lon is 0 (no GPS fix yet),
+    impossible numbers, and stray points more than 5 km from the others.
+    """
     df = df.copy()
     df["latitude"] = pd.to_numeric(df["latitude"], errors="coerce")
     df["longitude"] = pd.to_numeric(df["longitude"], errors="coerce")
     df = df.dropna(subset=["latitude", "longitude"])
-    no_fix = (df["latitude"].abs() < 1e-6) & (df["longitude"].abs() < 1e-6)
-    return df[~no_fix]
+
+    ok = (
+        (df["latitude"].abs() > 1e-6) & (df["longitude"].abs() > 1e-6)
+        & df["latitude"].between(-90, 90) & df["longitude"].between(-180, 180)
+    )
+    if "sats" in df.columns:
+        sats = pd.to_numeric(df["sats"], errors="coerce")
+        ok &= ~(sats == 0)
+    df = df[ok]
+
+    if not df.empty:
+        # About 0.045 degrees = 5 km
+        far = (
+            (df["latitude"] - df["latitude"].median()).abs() > 0.045
+        ) | (
+            (df["longitude"] - df["longitude"].median()).abs() > 0.045
+        )
+        df = df[~far]
+    return df
+
+
+def map_view(df):
+    """Center point and zoom level that fit all the GPS points."""
+    center = {"lat": float(df["latitude"].median()), "lon": float(df["longitude"].median())}
+    span = max(np.ptp(df["latitude"]), np.ptp(df["longitude"]), 0.0005)
+    zoom = float(np.clip(np.log2(360 / span) - 1, 3, 16))
+    return center, zoom
 
 
 def find_altitude_column(df):
