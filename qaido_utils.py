@@ -4,6 +4,7 @@ QAIDO shared helpers.
 Used by BOTH app.py and qaoa_test.py so they read the data the same way.
 """
 
+import re
 from io import StringIO
 from pathlib import Path
 
@@ -72,6 +73,35 @@ PM25_BREAKPOINTS = [
 # READING THE CSV
 # ==========================================
 
+def standard_names(df):
+    """Finds columns even if written differently: MQ5, mq-5, MQ5 (V), PM2.5, Lat..."""
+    def compact(name):
+        return re.sub(r"[^a-z0-9]", "", str(name).lower())
+
+    def has_numbers(col):
+        return pd.to_numeric(df[col], errors="coerce").notna().any()
+
+    rules = [
+        ("mq5_adc", lambda c: c.startswith("mq5")),
+        ("mq9_adc", lambda c: c.startswith("mq9")),
+        ("pm25", lambda c: c.startswith("pm25")),
+        ("pm10", lambda c: c.startswith("pm10")),
+        ("latitude", lambda c: c in ("lat", "latitude", "gpslat")),
+        ("longitude", lambda c: c in ("lon", "lng", "long", "longitude", "gpslon", "gpslng")),
+    ]
+
+    columns = list(df.columns)
+    renames = {}
+    for new, matches in rules:
+        if new in columns:
+            continue
+        for col in sorted(columns, key=lambda c: compact(c).endswith("ppm")):
+            if col in renames or not matches(compact(col)) or not has_numbers(col):
+                continue
+            renames[col] = new
+            break
+    return renames
+
 def read_sensor_csv(source):
     """
     Reads a normal CSV file.
@@ -103,10 +133,7 @@ def read_sensor_csv(source):
 
     df = pd.read_csv(StringIO(text))
     df.columns = [str(c).strip().lower() for c in df.columns]
-    df = df.rename(columns={
-        old: new for old, new in COLUMN_ALIASES.items()
-        if old in df.columns and new not in df.columns
-    })
+        df = df.rename(columns=standard_names(df))
 
     # No timestamp column? Use time_s (seconds since start) instead
     if "timestamp" not in df.columns and "time_s" in df.columns:
