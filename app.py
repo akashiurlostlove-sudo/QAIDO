@@ -547,100 +547,120 @@ elif page == "Pollution Map":
     st.title("Pollution Map")
     st.caption("Shows where each reading was taken and how polluted it was.")
 
-    if not {"latitude", "longitude"}.issubset(df.columns):
-        st.warning("Latitude and longitude columns are missing.")
-        st.stop()
+    # Keep only rows with a real GPS point (lat/lon not 0)
+    if {"latitude", "longitude"}.issubset(df.columns):
+        map_df = clean_gps(df)
+    else:
+        map_df = df.iloc[0:0]
 
-    map_df = clean_gps(df)
+    has_gps = not map_df.empty
 
-    if map_df.empty:
-        st.warning(
-            "No GPS location in this file yet. The GPS had no signal "
-            "(lat and lon are 0), so QAIDO cannot place the readings on the map. "
-            "Take readings outside with a clear sky so the GPS can lock on."
-        )
-        st.stop()
-
-    # Bring in the QAOA group if we have it (same row order as the input)
-    if organized is not None and len(organized) == len(df) and "reading_no" in organized.columns:
-        map_df = map_df.merge(
-            organized[["reading_no", "pollution_category"]],
-            on="reading_no", how="left",
-        )
-
-    options = ["pollution_score"] + [c for c in POLLUTANT_COLUMNS if c in map_df.columns]
+    options = ["pollution_score"] + [c for c in POLLUTANT_COLUMNS if c in df.columns]
 
     c1, c2 = st.columns(2)
     pollutant = c1.selectbox(
         "Show pollutant", options, format_func=lambda c: POLLUTANT_LABELS.get(c, c)
     )
-    area_size = c2.select_slider(
-        "Area size (meters)", options=[25, 50, 100, 250, 500, 1000], value=100,
-        help="QAIDO cuts the map into squares this big and calls each one an area. "
-             "If your CSV has an 'area' column, that is used instead.",
-    )
 
-    map_df = add_area_column(map_df, cell_meters=area_size)
-    map_df["dot_size"] = map_df[pollutant].fillna(0) - map_df[pollutant].min() + 1
-
-    hover = ["timestamp", "area", find_altitude_column(map_df)] + [c for c in POLLUTANT_COLUMNS if c in map_df.columns]
-    if "pm25_level" in map_df.columns:
-        hover.append("pm25_level")
-    if "pollution_category" in map_df.columns:
-        hover.append("pollution_category")
-    hover = [c for c in hover if c in map_df.columns]
-
-    map_center, map_zoom = map_view(map_df)
-    fig = px.scatter_map(
-        map_df,
-        lat="latitude",
-        lon="longitude",
-        color=pollutant,
-        size="dot_size",
-        size_max=22,
-        color_continuous_scale="YlOrRd",
-        hover_name="area",
-        hover_data={c: True for c in hover} | {"dot_size": False},
-        
-                center=map_center,
-        zoom=map_zoom,
-        height=520,
-        map_style="carto-darkmatter",
-        labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant)},
-    )
-    fig.update_layout(margin=dict(l=0, r=0, t=0, b=0))
-    st.plotly_chart(fig, width="stretch")
-    st.caption("Bigger and redder dot = more pollution.")
-
-    with st.expander("Map not showing? Open the simple GPS chart"):
-        st.plotly_chart(
-            px.scatter(
-                map_df, x="longitude", y="latitude", color=pollutant,
-                color_continuous_scale="YlOrRd", hover_name="area",
-                labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant)},
-            ),
-            width="stretch",
+    if has_gps:
+        area_size = c2.select_slider(
+            "Area size (meters)", options=[25, 50, 100, 250, 500, 1000], value=100,
+            help="QAIDO cuts the map into squares this big and calls each one an area. "
+                 "If your CSV has an 'area' column, that is used instead.",
         )
 
-    # --- Ranking of areas ---
+        # Bring in the QAOA group if we have it
+        if organized is not None and len(organized) == len(df) and "reading_no" in organized.columns:
+            map_df = map_df.merge(
+                organized[["reading_no", "pollution_category"]],
+                on="reading_no", how="left",
+            )
+
+        map_df = add_area_column(map_df, cell_meters=area_size)
+        map_df["dot_size"] = map_df[pollutant].fillna(0) - map_df[pollutant].min() + 1
+
+        hover = ["timestamp", "area", find_altitude_column(map_df)] + [
+            c for c in POLLUTANT_COLUMNS if c in map_df.columns
+        ]
+        if "pm25_level" in map_df.columns:
+            hover.append("pm25_level")
+        if "pollution_category" in map_df.columns:
+            hover.append("pollution_category")
+        hover = [c for c in hover if c in map_df.columns]
+
+        map_center, map_zoom = map_view(map_df)
+        fig = px.scatter_map(
+            map_df,
+            lat="latitude",
+            lon="longitude",
+            color=pollutant,
+            size="dot_size",
+            size_max=22,
+            color_continuous_scale="YlOrRd",
+            hover_name="area",
+            hover_data={c: True for c in hover} | {"dot_size": False},
+            center=map_center,
+            zoom=map_zoom,
+            height=520,
+            map_style="carto-darkmatter",
+            labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant)},
+        )
+        fig.update_layout(margin=dict(l=0, r=0, t=0, b=0))
+        st.plotly_chart(fig, width="stretch")
+        st.caption("Bigger and redder dot = more pollution.")
+
+        skipped = len(df) - len(map_df)
+        if skipped:
+            st.caption(f"{skipped} readings had no GPS signal and are not on the map.")
+
+        area_df = map_df
+        area_word = "area"
+
+    else:
+        st.warning(
+            "No GPS location in this file (lat and lon are 0), so there is no map. "
+            "The ranking below groups the readings by your **run** names instead "
+            "(or by time, if there is no run column)."
+        )
+
+        area_df = df.copy()
+        if "run" in area_df.columns and area_df["run"].notna().any():
+            # Use the run names, like "Clean air" or "Smoke"
+            area_df["area"] = area_df["run"].fillna("No name").astype(str)
+            area_word = "run"
+        else:
+            # No run names: cut the readings into 10 time blocks
+            blocks = min(10, len(area_df))
+            area_df["area"] = [
+                f"Part {i * blocks // len(area_df) + 1}" for i in range(len(area_df))
+            ]
+            area_word = "time block"
+
+    # --- Ranking (works with or without GPS) ---
     st.subheader("Which area has the most pollutants?")
-    areas = area_summary(map_df).sort_values(pollutant, ascending=False)
+    areas = area_summary(area_df).sort_values(pollutant, ascending=False)
 
     worst = areas.iloc[0]
+    where = (
+        f", around {worst['latitude']:.5f}, {worst['longitude']:.5f}"
+        if has_gps else ""
+    )
     st.error(
         f"📍 **{worst['area']}** has the highest "
         f"{POLLUTANT_LABELS.get(pollutant, pollutant)}: **{worst[pollutant]:.2f}** "
-        f"(average of {int(worst['readings'])} readings, "
-        f"around {worst['latitude']:.5f}, {worst['longitude']:.5f})."
+        f"(average of {int(worst['readings'])} readings{where})."
     )
 
     chart = px.bar(
         areas, x="area", y=pollutant, color=pollutant,
         color_continuous_scale="YlOrRd",
-        labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant)},
-        title="Areas ranked from most to least polluted",
+        labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant), "area": area_word},
+        title=f"Each {area_word} ranked from most to least polluted",
     )
     st.plotly_chart(chart, width="stretch")
+
+    if not has_gps:
+        areas = areas.drop(columns=["latitude", "longitude"], errors="ignore")
     st.dataframe(areas, width="stretch", hide_index=True)
 
     # --- Height (useful when the sensor is flying or falling) ---
