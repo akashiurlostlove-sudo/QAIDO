@@ -55,7 +55,10 @@ feature_columns = [
     "pm25",
     "pm10",
     "mq5_adc",
-    "mq9_adc"
+    "mq9_adc",
+    "temp",
+    "press",
+    "rel_alt"
 ]
 
 # Convert selected columns to numeric values
