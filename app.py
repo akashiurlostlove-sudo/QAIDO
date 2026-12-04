@@ -18,6 +18,7 @@ from qaido_utils import (
     add_pollution_columns,
     area_summary,
     clean_gps,
+    map_view,
     find_altitude_column,
     read_sensor_csv,
 )
@@ -553,6 +554,11 @@ elif page == "Pollution Map":
     map_df = clean_gps(df)
 
     if map_df.empty:
+                st.warning(
+            "No GPS location in this file yet. The GPS had no signal "
+            "(lat and lon are 0), so QAIDO cannot place the readings on the map. "
+            "Take readings outside with a clear sky so the GPS can lock on."
+        )
         st.warning("No valid GPS coordinates found.")
         st.stop()
 
@@ -585,6 +591,7 @@ elif page == "Pollution Map":
         hover.append("pollution_category")
     hover = [c for c in hover if c in map_df.columns]
 
+    map_center, map_zoom = map_view(map_df)
     fig = px.scatter_map(
         map_df,
         lat="latitude",
@@ -596,6 +603,8 @@ elif page == "Pollution Map":
         hover_name="area",
         hover_data={c: True for c in hover} | {"dot_size": False},
         zoom=16,
+                center=map_center,
+        zoom=map_zoom,
         height=520,
         map_style="carto-darkmatter",
         labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant)},
