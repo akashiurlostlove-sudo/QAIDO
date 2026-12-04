@@ -559,8 +559,7 @@ elif page == "Pollution Map":
             "(lat and lon are 0), so QAIDO cannot place the readings on the map. "
             "Take readings outside with a clear sky so the GPS can lock on."
         )
-        st.warning("No valid GPS coordinates found.")
-        st.stop()
+    st.stop()
 
     # Bring in the QAOA group if we have it (same row order as the input)
     if organized is not None and len(organized) == len(df) and "reading_no" in organized.columns:
