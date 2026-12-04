@@ -136,7 +136,7 @@ def read_sensor_csv(source):
 
     df = pd.read_csv(StringIO(text))
     df.columns = [str(c).strip().lower() for c in df.columns]
-        df = df.rename(columns=standard_names(df))
+    df = df.rename(columns=standard_names(df))
 
     # No timestamp column? Use time_s (seconds since start) instead
     if "timestamp" not in df.columns and "time_s" in df.columns:
