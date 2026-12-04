@@ -601,7 +601,7 @@ elif page == "Pollution Map":
         color_continuous_scale="YlOrRd",
         hover_name="area",
         hover_data={c: True for c in hover} | {"dot_size": False},
-        zoom=16,
+        
                 center=map_center,
         zoom=map_zoom,
         height=520,
