@@ -23,17 +23,6 @@ POLLUTANT_LABELS = {
     "mq9_adc": "MQ9 gas",
 }
 
-# Your CSV can use short names. QAIDO renames them to these inside the app.
-COLUMN_ALIASES = {
-    "lat": "latitude",
-    "lon": "longitude",
-    "lng": "longitude",
-    "mq5": "mq5_adc",
-    "mq9": "mq9_adc",
-    "pm2.5": "pm25",
-    "pm2_5": "pm25",
-}
-
 # Extra columns the quantum engine can ALSO read. They describe the
 # place and weather where a reading was taken. They count half as much
 # as the pollutants (weight 0.5), so pollution still matters most.
@@ -85,7 +74,8 @@ def standard_names(df):
         ("mq5_adc", lambda c: c.startswith("mq5")),
         ("mq9_adc", lambda c: c.startswith("mq9")),
         ("pm25", lambda c: c.startswith("pm25")),
-                ("temp", lambda c: c.startswith("temp")),
+        ("pm10", lambda c: c.startswith("pm10")),
+        ("temp", lambda c: c.startswith("temp")),
         ("press", lambda c: c.startswith("press")),
         ("rel_alt", lambda c: c.startswith("relalt")),
         ("gps_alt", lambda c: c.startswith("gpsalt")),
@@ -104,6 +94,7 @@ def standard_names(df):
             renames[col] = new
             break
     return renames
+
 
 def read_sensor_csv(source):
     """
@@ -152,7 +143,7 @@ def clean_gps(df):
     """
     Keeps only rows with real GPS points.
     Drops: empty points, points where lat OR lon is 0 (no GPS fix yet),
-    impossible numbers, and stray points more than 5 km from the others.
+    impossible numbers, and stray points more than 50 km from the others.
     """
     df = df.copy()
     df["latitude"] = pd.to_numeric(df["latitude"], errors="coerce")
@@ -163,17 +154,14 @@ def clean_gps(df):
         (df["latitude"].abs() > 1e-6) & (df["longitude"].abs() > 1e-6)
         & df["latitude"].between(-90, 90) & df["longitude"].between(-180, 180)
     )
-    if "sats" in df.columns:
-        sats = pd.to_numeric(df["sats"], errors="coerce")
-        ok &= ~(sats == 0)
     df = df[ok]
 
     if not df.empty:
-        # About 0.045 degrees = 5 km
+        # About 0.45 degrees = 50 km
         far = (
-            (df["latitude"] - df["latitude"].median()).abs() > 0.045
+            (df["latitude"] - df["latitude"].median()).abs() > 0.45
         ) | (
-            (df["longitude"] - df["longitude"].median()).abs() > 0.045
+            (df["longitude"] - df["longitude"].median()).abs() > 0.45
         )
         df = df[~far]
     return df
