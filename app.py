@@ -492,7 +492,7 @@ elif page == "Pollution Groups":
         )
         st.dataframe(compare, width="stretch", hide_index=True)
 
-        loelif page == "Pollution Mapng = groups[pollutants].reset_index().melt(
+        long = groups[pollutants].reset_index().melt(
             id_vars="pollution_category", var_name="pollutant", value_name="average"
         )
         long["pollutant"] = long["pollutant"].map(POLLUTANT_LABELS)
