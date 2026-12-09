@@ -281,23 +281,25 @@ if uploaded_file is not None:
 df = load_sensor_data(INPUT_CSV)
 
 if df is None:
-    st.warning(
-        "No sensor dataset found. Upload a CSV file "
-        "or place sensor_data.csv inside the data folder."
-    )
-    st.stop()
-
-df = fix_time(df)
-
-# Adds pollution_score (0-100), pm25_aqi and pm25_level
-df = add_pollution_columns(df)
+    # Only the Pollution Map can work without a CSV
+    if page != "Pollution Map":
+        st.warning(
+            "No sensor dataset found. Upload a CSV file "
+            "or place sensor_data.csv inside the data folder."
+        )
+        st.stop()
+else:
+    df = fix_time(df)
+    # Adds pollution_score (0-100), pm25_aqi and pm25_level
+    df = add_pollution_columns(df)
 
 organized = load_organized_data()
 
-with st.expander("Dataset check (click to open)"):
-    st.write("Total records:", len(df))
-    st.write("Columns:", list(df.columns))
-    st.dataframe(df, width="stretch")
+if df is not None:
+    with st.expander("Dataset check (click to open)"):
+        st.write("Total records:", len(df))
+        st.write("Columns:", list(df.columns))
+        st.dataframe(df, width="stretch")
 
 # ==========================================
 # DASHBOARD
@@ -546,6 +548,30 @@ elif page == "Pollution Map":
 
     st.title("Pollution Map")
     st.caption("Shows where each reading was taken and how polluted it was.")
+        if df is None:
+        st.info(
+            "No sensor CSV yet, so this is the base map. "
+            "Upload a CSV in the sidebar to see pollution dots."
+        )
+        e1, e2 = st.columns(2)
+        base_lat = e1.number_input("Latitude", value=10.32467, format="%.5f", key="base_lat")
+        base_lon = e2.number_input("Longitude", value=123.94361, format="%.5f", key="base_lon")
+
+        base_df = pd.DataFrame({
+            "latitude": [base_lat],
+            "longitude": [base_lon],
+            "place": ["Test location"],
+        })
+        fig = px.scatter_map(
+            base_df, lat="latitude", lon="longitude", hover_name="place",
+            center={"lat": base_lat, "lon": base_lon}, zoom=16, height=520,
+            map_style="carto-darkmatter",
+        )
+        fig.update_traces(marker=dict(size=16, color="#22D3EE"))
+        fig.update_layout(margin=dict(l=0, r=0, t=0, b=0))
+        st.plotly_chart(fig, width="stretch")
+        st.caption("Default: Mandaue City Comprehensive National High School.")
+        st.stop()
 
     # Keep only rows with a real GPS point (lat/lon not 0)
     if {"latitude", "longitude"}.issubset(df.columns):
@@ -618,9 +644,8 @@ elif page == "Pollution Map":
 
     else:
         st.warning(
-            "No GPS location in this file (lat and lon are 0), so there is no map. "
-            "The ranking below groups the readings by your **run** names instead "
-            "(or by time, if there is no run column)."
+            "No GPS location in this file (lat and lon are 0). Type the test place below "
+            "to see your **runs** on the map (or time blocks, if there is no run column)."
         )
 
         area_df = df.copy()
@@ -635,6 +660,49 @@ elif page == "Pollution Map":
                 f"Part {i * blocks // len(area_df) + 1}" for i in range(len(area_df))
             ]
             area_word = "time block"
+
+        # --- Map from a typed-in location ---
+        st.markdown("**Where did you take these readings?** Type the place's location:")
+        p1, p2 = st.columns(2)
+        place_lat = p1.number_input("Latitude", value=10.32467, format="%.5f")
+        place_lon = p2.number_input("Longitude", value=123.94361, format="%.5f")
+        st.caption(
+            "Default: Mandaue City Comprehensive National High School. "
+            "Tip: in Google Maps, right-click a place to copy its numbers."
+        )
+
+        pins = area_summary(area_df).reset_index(drop=True)
+        # Spread the dots in a small circle (about 40 m) so they don't overlap
+        import math
+        n_pins = len(pins)
+        spread = 0.00036 if n_pins > 1 else 0
+        pins["latitude"] = [place_lat + spread * math.sin(2 * math.pi * i / n_pins) for i in range(n_pins)]
+        pins["longitude"] = [place_lon + spread * math.cos(2 * math.pi * i / n_pins) for i in range(n_pins)]
+        pins["dot_size"] = pins[pollutant].fillna(0) - pins[pollutant].min() + 1
+
+        fig = px.scatter_map(
+            pins,
+            lat="latitude",
+            lon="longitude",
+            color=pollutant,
+            size="dot_size",
+            size_max=30,
+            color_continuous_scale="YlOrRd",
+            hover_name="area",
+            hover_data={"readings": True, pollutant: ":.2f", "dot_size": False,
+                        "latitude": False, "longitude": False},
+            center={"lat": place_lat, "lon": place_lon},
+            zoom=16,
+            height=520,
+            map_style="carto-darkmatter",
+            labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant)},
+        )
+        fig.update_layout(margin=dict(l=0, r=0, t=0, b=0))
+        st.plotly_chart(fig, width="stretch")
+        st.caption(
+            f"📌 One dot per {area_word}. The location was typed in by you, "
+            "not measured by GPS. The dots are spread out a little so you can see each one."
+        )
 
     # --- Ranking (works with or without GPS) ---
     st.subheader("Which area has the most pollutants?")
@@ -658,6 +726,26 @@ elif page == "Pollution Map":
         title=f"Each {area_word} ranked from most to least polluted",
     )
     st.plotly_chart(chart, width="stretch")
+
+    if not has_gps:
+        areas = areas.drop(columns=["latitude", "longitude"], errors="ignore")
+    st.dataframe(areas, width="stretch", hide_index=True)
+
+    # --- Height (useful when the sensor is flying or falling) ---
+    alt_col = find_altitude_column(df)
+    if alt_col:
+        st.subheader("At what height is the pollution?")
+        alt_df = df.copy()
+        alt_df[alt_col] = pd.to_numeric(alt_df[alt_col], errors="coerce")
+        chart = px.scatter(
+            alt_df.dropna(subset=[alt_col]),
+            x=pollutant, y=alt_col, color=pollutant,
+            color_continuous_scale="YlOrRd",
+            labels={pollutant: POLLUTANT_LABELS.get(pollutant, pollutant),
+                    alt_col: f"Height ({alt_col}, m)"},
+            title="Pollution at each height",
+        )
+        st.plotly_chart(chart, width="stretch")
 
     if not has_gps:
         areas = areas.drop(columns=["latitude", "longitude"], errors="ignore")
