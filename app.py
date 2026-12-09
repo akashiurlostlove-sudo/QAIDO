@@ -492,7 +492,7 @@ elif page == "Pollution Groups":
         )
         st.dataframe(compare, width="stretch", hide_index=True)
 
-        long = groups[pollutants].reset_index().melt(
+        loelif page == "Pollution Mapng = groups[pollutants].reset_index().melt(
             id_vars="pollution_category", var_name="pollutant", value_name="average"
         )
         long["pollutant"] = long["pollutant"].map(POLLUTANT_LABELS)
@@ -548,7 +548,8 @@ elif page == "Pollution Map":
 
     st.title("Pollution Map")
     st.caption("Shows where each reading was taken and how polluted it was.")
-        if df is None:
+
+    if df is None:
         st.info(
             "No sensor CSV yet, so this is the base map. "
             "Upload a CSV in the sidebar to see pollution dots."
